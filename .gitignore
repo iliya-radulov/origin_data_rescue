@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+# sample data and exports are not distributed
+samples/
+*.opj
+*.opju
+*.pptx
+*.docx
+*.xlsx
+origin_export/
