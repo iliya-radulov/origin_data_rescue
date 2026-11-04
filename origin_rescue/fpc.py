@@ -14,7 +14,8 @@ files (see FORMAT.md):
     bit 3 set = DFCM prediction, clear = FCM prediction;
     bits 0-2 = number of residual bytes stored: 0,1,2,3,5,6,7,8
   - residual = value XOR prediction, stored little-endian, low bytes only
-  - tables start empty (zero) for every column.
+  - tables start empty (zero) for every chunk (a column can consist of
+    several FPC chunks and run segments, see opju.py).
 """
 import struct
 
@@ -44,7 +45,8 @@ class _State:
 
 
 def decode(buf, pos, n, bits=TABLE_BITS):
-    """Decode n float64 values starting at buf[pos]. Returns (values, end)."""
+    """Decode n float64 values starting at buf[pos]. Returns (values, end);
+    for odd n, end is after the residual bytes of the padding code."""
     st = _State(bits)
     out = []
     while len(out) < n:
@@ -52,7 +54,7 @@ def decode(buf, pos, n, bits=TABLE_BITS):
             raise ValueError('FPC stream truncated')
         ctrl = buf[pos]
         pos += 1
-        for nib in (ctrl & 15, ctrl >> 4):
+        for half, nib in enumerate((ctrl & 15, ctrl >> 4)):
             k = NBYTES[nib & 7]
             if pos + k > len(buf):
                 raise ValueError('FPC stream truncated')
@@ -63,6 +65,8 @@ def decode(buf, pos, n, bits=TABLE_BITS):
             st.update(v)
             out.append(struct.unpack('<d', v.to_bytes(8, 'little'))[0])
             if len(out) == n:
+                if half == 0:                         # odd count: skip the padding code's bytes
+                    pos += NBYTES[(ctrl >> 4) & 7]
                 break
     return out, pos
 

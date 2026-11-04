@@ -12,11 +12,13 @@ verified).
 |---|---|---|---|
 | `.opj` (file versions 4.2946, 4.3024) | yes | not yet (location known) | no |
 | Graphs embedded in .pptx / .docx / .xlsx | yes | not yet | no |
-| `.opju` (file version 4.3721) | FPC-coded columns yes; segmented columns not yet | no | no |
+| `.opju` (file versions 4.3445, 4.3721) | yes (FPC chunks, runs, empty rows); dates and times as numbers | no | no |
 
-Every `.opju` column the reader cannot decode with certainty is listed
-with the reason; nothing is guessed. Columns found without a recognised
-record header are labelled "searched" (start row 0 assumed).
+Checked against independent values, among them the instrument's own CSV
+exports for an SPS project (60 columns equal in every row). Every column
+the reader cannot decode is listed with the reason; nothing is guessed.
+Objects found without a recognised record header are labelled
+"searched" (start row 0 assumed).
 
 ## Use
 
