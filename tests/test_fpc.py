@@ -8,8 +8,7 @@ def _roundtrip(values):
     blob = fpc.encode(values)
     got, end = fpc.decode(blob, 0, len(values))
     assert all((math.isnan(a) and math.isnan(b)) or a == b for a, b in zip(got, values))
-    if len(values) % 2 == 0:
-        assert end == len(blob)
+    assert end == len(blob)
 
 
 def test_roundtrip_smooth():

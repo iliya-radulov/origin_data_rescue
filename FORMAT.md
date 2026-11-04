@@ -14,6 +14,7 @@ Sample files (not in the repository; owned by I. Radulov):
 | `Powder.opju` | `CPYUA 4.3721 188` | laser-diffraction particle sizes (Malvern Mastersizer export) |
 | `MH_20250321.opju` | `CPYUA 4.3721 188` | magnetometer M(H) loops, 300 K, ±4 T |
 | `SPS_results_NdCu.opju` | `CPYUA 4.3721 188` | spark-plasma-sintering logs |
+| `SPS_Data.opju` + `413/418/419.CSV` | `CPYUA 4.3445 200` | three SPS logs and the instrument's own CSV exports of them |
 | 46 graphs embedded in two PowerPoint reports | `CPYA 4.2946 161` / `CPYA 4.3024 45 W32/W64` | ΔS(T), M(T), XRD, … |
 
 ## 1. Old format (`.opj`, header `CPYA`)
@@ -64,7 +65,7 @@ IEEE Trans. Computers 58 (2009) 18). Details found:
 
 | Item | Value | Evidence |
 |---|---|---|
-| predictors | FCM and DFCM hash tables, 2¹² entries each, reset per column | see below |
+| predictors | FCM and DFCM hash tables, 2¹² entries each, reset for every FPC chunk | see below; 3.2 |
 | hashes | FCM `h = ((h<<6) ^ (v>>48)) & mask`; DFCM `h = ((h<<2) ^ ((v−last)>>40)) & mask` | the published ones |
 | codes | 4 bits per value, two per byte, low nibble first; bit 3 = DFCM | |
 | residual bytes | bits 0–2 → 0, 1, 2, 3, 5, 6, 7, 8 bytes (little-endian low bytes of value XOR prediction) | zero runs decode only with this mapping |
@@ -77,36 +78,69 @@ collision). It comes out exactly 859 only with the published hash and a
 ### 3.2 Column record
 
 ```
-<len><name> … 0a 05 <rows allocated> [<first row> 00 00] [ff ff <n> 00] <L> 0c <FPC data>
+<len><name> … 0a 05 <rows allocated> <groups>
+
+groups, in order:
+  <f> 00 00                  first f rows empty (seen at the start only)
+  ff ff <c> 01  <segment>    c empty rows (one segment, tag 00)
+  ff ff <c> 00  <segments>   c stored rows
+  <segment>                  no group header: one segment is the whole column
+segment:  <L varint> <tag> … n = (L + 1) // 2 rows
+  tag 0c                     FPC chunk of n values (3.1); tables reset per chunk;
+                             for odd n the padding code's bytes follow
+  tag 9k + 8, k = 0…8        n copies of one value; its top k bytes follow
+                             (trailing zero bytes dropped): 11 → 1, 1a → 2,
+                             23 → 3, 50 → 8 bytes
+  tag 64                     n copies of 0.0
+  tag 65                     n missing values (probable, see below)
+  tag 00                     n empty rows (inside an empty group)
 ```
 
-- n = (L + 1) // 2 values; Origin stores only filled rows.
-- `<first row>` (0-based, optional): stored values start there; the
-  rows before are empty. Verified: in `MH_20250321.opju` the moment column
-  of sheet 6 is blank in row 1 in the preview and has first row = 1.
-- `ff ff <n> 00` (optional): stored count, equal to n where present.
-- **Variants not decoded yet:**
-  - Powder distributions: `0a 05 65 ff ff 38 01 70 00 ff ff 2c 00 08 64 4f 0c`
-    (two `ff ff` fields, meaning unknown). The FPC block is found by
-    search and decodes correctly (sums to 100 %), but its start row is not
-    known: the reader labels such columns `searched`.
-  - **Segmented columns**: the count says e.g. 1921 values, but the block
-    is a sequence of segments. In SPS `Book2_E`:
-    `ff ff 81 0f 00 96 09 23 40 6f 40 15 0c <FPC x 11>` — `40 6f 40` are
-    the top bytes of 250.0 (the pyrometer temperature) and `96 09` = 1174
-    looks like a repeat count. Hypothesis: runs of a constant value plus
-    FPC chunks. The reader reports these as `other encoding`.
-- Text columns (dates, labels) not decoded.
+`<rows allocated>` is the column's capacity, not its length. Trailing
+`ff ff <c> 01` groups after the stored rows are empty rows at the end.
 
-### 3.3 Verification on the sample files
+Evidence:
+- **Run segments and FPC chunks**: `SPS_Data.opju` holds three SPS logs
+  whose CSV exports (413/418/419.CSV, from the instrument software) were
+  available. All 60 numeric columns (3 × 20, 3,635 rows) decode equal to
+  the CSV in every row. Example, pyrometer column: `a8 04 23 40 6f 40` =
+  276 × 250.0, then `05 0c …` = FPC chunk 250.1, 250.0, 250.2, then
+  `08 50 <8 bytes>` = 4 × 250.1 — exactly the CSV.
+  (One column, relative piston travel, was re-zeroed in Origin: decoded =
+  CSV − first value, in all three logs.)
+- **Empty groups and alignment**: in `Powder.opju` the distributions are
+  `ff ff 38 01 70 00` (56 empty rows) + `ff ff 2c 00` (44 stored: `08 64` =
+  4 × 0.0, `4f 0c` = 40 FPC values). With row r = bin ending at size edge
+  A[r], D10/D50/D90 computed from the decoded columns reproduce the summary
+  table in the file's preview image: 79/188/402 vs 78/190/400 µm (Rec1),
+  107/270/535 vs 108/272/537 µm (Rec2).
+- **First-row form**: in `MH_20250321.opju` sheet 6, the moment column is
+  `01 00 00 ff ff 96 0a 00 ab 14 0c …` (row 1 empty, 1302 stored) and the
+  preview shows row 1 blank.
+- **Tag 65 = missing**: only seen in the cumulative curves of
+  `Powder.opju`, covering the leading rows where the distribution is
+  empty. Not checked against an independent value.
+
+### 3.3 Dates and times
+
+Date columns are numbers: 2460599 = 16.10.2024 (astronomical Julian date
+at 00:00 minus 0.5); time of day as a fraction of a day (0.511933 =
+12:17:11); durations likewise (1 s = 1.157e−5). Checked against the CSV
+date and time text.
+
+### 3.4 Verification summary
 
 | File | Check | Result |
 |---|---|---|
-| Powder.opju | `Book2_A` = Mastersizer size-class edges 0.01 … 3500, 10000 µm (102 values) | exact |
-| Powder.opju | volume distributions B, C, H, I, J, K, M sum to 100 % | 100.00 ± 0.02 |
-| MH_20250321.opju | sheet 6 field and moment vs the worksheet preview image | equal to displayed precision, incl. the empty first row |
+| SPS_Data.opju (4.3445) | 60 numeric columns vs the instrument's CSV exports | equal in every row |
+| Powder.opju (4.3721) | `Book2_A` = Mastersizer size-class edges 0.01 … 3500, 10000 µm | exact |
+| Powder.opju | distributions sum to 100 %; D10/D50/D90 vs preview table | 100.00 ± 0.02; within 1–2 % |
+| MH_20250321.opju (4.3721) | sheet 6 field and moment vs the worksheet preview image | equal to displayed precision, incl. the empty first row |
 | MH_20250321.opju | field ±40,000 Oe, moment saturates symmetrically ±14.12, T = 300.0 K | yes |
-| SPS_results_NdCu.opju | `Book2_C` (time of day) starts 14:58:00 and steps 1 s, as in the preview | yes |
+| SPS_results_NdCu.opju (4.3721) | time column starts 14:58:00, steps 1 s, as in the preview | yes |
+
+Not decoded: text columns, and objects that are not worksheet columns
+(tables, connectors; some are found by search and labelled `searched`).
 
 Open point: in sheet 6 of the M(H) file, column C (a formula column,
 `Col("Moment")…`) is 0.9477 × the displayed values in every row. Possibly
