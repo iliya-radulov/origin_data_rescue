@@ -8,14 +8,15 @@ Status: **early, experimental.** Pure Python, written from scratch from
 the files themselves (see `FORMAT.md` for what is known and how it was
 verified).
 
-| Source | Numeric columns | Long names / units | Text columns |
+| Source | Numeric columns | Long names / units / comments | Text cells |
 |---|---|---|---|
-| `.opj` (file versions 4.2946, 4.3024) | yes | not yet (location known) | no |
-| Graphs embedded in .pptx / .docx / .xlsx | yes | not yet | no |
-| `.opju` (file versions 4.3445, 4.3721) | yes (FPC chunks, runs, empty rows); dates and times as numbers | no | no |
+| `.opj` (file versions 4.2946, 4.3024) | yes | yes (with the import file path) | no |
+| Graphs embedded in .pptx / .docx / .xlsx | yes (also the older 4.2946 graphs) | yes, where a workbook is embedded | no |
+| `.opju` (file versions 4.3445, 4.3721) | yes (FPC chunks, runs, empty rows) | yes, plus sheet names and date/time formats | no |
 
 Checked against independent values, among them the instrument's own CSV
-exports for an SPS project (60 columns equal in every row). Every column
+exports for an SPS project (60 numeric columns equal in every row; all 69
+long names and units equal to the CSV header and units rows). Every column
 the reader cannot decode is listed with the reason; nothing is guessed.
 Objects found without a recognised record header are labelled
 "searched" (start row 0 assumed).
@@ -27,12 +28,19 @@ pip install -r requirements.txt
 python -m origin_rescue project.opju slides.pptx -o export/
 ```
 
-One CSV per worksheet (`Book1_A@2` = book Book1, column A, sheet 2).
+One CSV per worksheet (`Book1_A@2` = book Book1, column A, sheet 2). The
+header of each column is its **long name** (`Temperature (K)`, `AV Pyro top
+[°C]`) where the project has one, else the column letter (`--short-names`
+always uses letters). A JSON file per project (`<name>__labels.json`) lists
+for every column the short name, long name, units, comment, import file and
+number format, and the sheet names. `--dates` writes date and time columns
+as ISO text (`2024-10-16`, `12:17:11`) using their stored number format.
 
 ```python
-from origin_rescue import projects, read
+from origin_rescue import projects, read, read_labels
 for label, data in projects('project.opju'):
     columns, not_decoded, version, how = read(data)
+    labels = read_labels(data)       # labels.columns['Book1_A'].long_name, .units, ...
 ```
 
 ## Tests

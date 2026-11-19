@@ -5,7 +5,8 @@ standalone .opj files and Origin graphs embedded in Office documents
 
 Format (see FORMAT.md): after the 'CPYA <version> ...' line the file is a
 sequence of blocks [int32 size]['\\n'][payload]['\\n']. A dataset is a
-146-byte header block with its short name ('Book1_A') at offset 88,
+146-byte (version 4.3024) or 140-byte (4.2946) header block with its short
+name ('Book1_A') at offset 88,
 followed by a block of values: float64, either 8 bytes per value or a
 2-byte flag + 8 bytes (detected per column). Checked on Origin file
 versions 4.2946 and 4.3024 (32- and 64-bit). Text columns, long names and
@@ -16,7 +17,7 @@ import struct
 
 import numpy as np
 
-HEADER_SIZE = 146
+HEADER_SIZES = (146, 140)            # 4.3024 / 4.2946
 NAME_OFFSET = 88
 MISSING = -1.23456789e-300           # Origin's missing-value marker
 NAME_RE = re.compile(rb'[A-Za-z0-9_.\-]+_[A-Za-z0-9]+(?:@\d+)?')   # '@n': sheet n of the book
@@ -63,7 +64,7 @@ def datasets(data):
     blocks = list(_blocks(data))
     out = {}
     for k, (start, size) in enumerate(blocks[:-1]):
-        if size != HEADER_SIZE:
+        if size not in HEADER_SIZES:
             continue
         name = data[start + NAME_OFFSET:start + NAME_OFFSET + 25].split(b'\0')[0]
         if not NAME_RE.fullmatch(name or b'-'):

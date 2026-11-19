@@ -22,17 +22,33 @@ Sample files (not in the repository; owned by I. Radulov):
 - First line: `CPYA <file version> <build> [W32|W64] #`, then `\n`.
 - Then a sequence of blocks `[int32 size]['\n'][payload]['\n']`
   (size 0: no payload, no trailing `\n`).
-- A **dataset** is a 146-byte header block, short name at offset 88
-  (`Book1_A`; `Book1_A@2` for sheet 2 of the book), followed by a block of
-  values: float64, either 8 bytes per value or a 2-byte flag + 8 bytes
-  (the reader takes the layout giving sensible numbers). Missing value
-  marker: −1.23456789e−300.
-- **Long names and units** are stored in the window section: for each
-  worksheet column, a 503-byte (4.3024) or 493-byte (4.2946) header with
-  the column letter at offset 18, followed by a text block
-  `long name\r\nunits\r\ncomment@${…}`. Seen: "Cr content", "x (Nominal)",
-  "x(EDX)", "DTmax". Units were empty in all 46 embedded graphs. **Not yet
-  used by the reader.**
+- A **dataset** is a header block with the short name at offset 88
+  (`Book1_A`; `Book1_A@2` for sheet 2 of the book): **146 bytes in version
+  4.3024, 140 bytes in 4.2946**. It is followed by a block of values:
+  float64, either 8 bytes per value or a 2-byte flag + 8 bytes (the reader
+  takes the layout giving sensible numbers). Missing value marker:
+  −1.23456789e−300.
+  The 4.2946 projects were unreadable until the 140-byte header was
+  recognised: nine embedded graphs in the two stay reports then gave 61
+  more datasets (temperature sweeps 300 → 150 K with normalised moment,
+  DTA curves, 2,700–2,900-point patterns).
+- **Labels** (long name, units, comment). Per worksheet column there is a
+  503-byte (4.3024) or 493-byte (4.2946) column header block with the short
+  name at offset 18, followed by a block whose text up to `@${` is the label
+  string `long name\r\nunits\r\ncomment` (trailing empty parts omitted;
+  an empty label is `\r\n\0`). The rest of that block is an XML tree
+  (`<ImportFile>`) holding the **path of the file the column was imported
+  from**. Sheets of a workbook follow each other; between two sheets lie
+  many layer blocks (gap of more than 4 blocks), which is how the sheet
+  number is found. The workbook window header is a block of 150–400 bytes
+  with the book name at offset 2 (the string `ORIGIN` is not always
+  present, so the name is matched against the dataset names).
+  Seen: "Temperature (K)", "Magnetic Field (Oe)", "Moment (emu)", "Cr
+  content", "x (Nominal)", "x(EDX)". Graph-only embeddings (the data of a
+  plotted curve without its workbook) have no column headers at all.
+  Oddity: in `samples_Grenoble.opj` the second line is a number (the
+  column's mean, written by an import script); a numeric second line is
+  therefore reported as the comment, not as units.
 - Graph axis titles are stored as text blocks in Origin's escape syntax,
   e.g. `\i(T\-(trans)) (K)`.
 
@@ -123,12 +139,56 @@ Evidence:
 
 ### 3.3 Dates and times
 
-Date columns are numbers: 2460599 = 16.10.2024 (astronomical Julian date
-at 00:00 minus 0.5); time of day as a fraction of a day (0.511933 =
-12:17:11); durations likewise (1 s = 1.157e−5). Checked against the CSV
-date and time text.
+Date columns are numbers: 2460599 = 16.10.2024 (Excel serial + 2415018);
+time of day as a fraction of a day (0.511933 = 12:17:11); durations likewise
+(1 s = 1.157e−5). The column's number format string (`dd'.'MM'.'yyyy`,
+`HH':'mm':'ss`) is stored in its record as `03 <len> <text>` and says which
+it is. Checked against the CSV date and time text, all 1,214 rows.
 
-### 3.4 Verification summary
+### 3.4 Labels, sheet names, import files
+
+Each column record starts `10 80 03 <ctr> 00 09|0b` (variant
+`10 01 00 00 <ctr> 00 09|0b`); `<ctr>` is a running column number (global
+across the project), `09` = record with an annotation tree (it holds the
+`ImportFile` path), `0b` = without. The label is the last string in the
+record of the form `<outer len> <inner len> <text> <end>`:
+
+- `<end>` = NUL, inner len counts it (outer = inner + 1); or
+- a 4-byte run `c1 20 01 00` standing for trailing spaces, inner len counts
+  the text only (outer = inner + 5). Seen for "SV Temperature", "SV Force".
+
+Text is UTF-8 (`°C`, `Größe`, `μm`) and `long name\r\nunits\r\ncomment`; the
+three-line form is seen in Powder (`Volumen\r\n%\r\nw/o HREE`).
+
+Records are assigned like this:
+- **Window** (workbook): header `80 <1–4 bytes> 00 00 <book name>`, usually
+  right after the window's preview PNG (`IEND`). Window order in the file
+  differs from the order of the data (SPS_Data: Book4, Book2, Book3).
+- **Sheet**: sheet name followed by `0a 00 10 01 09 _SEPD`, preceded by its
+  length byte (names of any length occur). One per sheet, in tab order,
+  before that sheet's first column record. Not found in SPS_results (4.3721):
+  there each book is read as one sheet.
+- **Column**: the k-th record of a sheet is the k-th dataset of that sheet
+  (order of first appearance of its name in the data section). If a window
+  or sheet has a different number of records and datasets, its labels are
+  skipped and reported (SPS_results Book11: 15 records, 24 datasets).
+
+The sheet names found: SPS_Data sheets are named after their CSV file (413,
+418, 419); MH_20250321 has `ref`, `DCT7` … `DCT12` and
+`20250321_MARS_DCT_12_RT_MH_102.38mg`.
+
+Verified against independent values:
+- SPS_Data: header row and units row of the SPS software's own CSV exports —
+  **all 69 columns** (3 × 23) equal, long name and units;
+- MH_20250321: sheet 6 = tab `DCT11`, columns Magnetic Field / Moment /
+  M. Std. Err., as in the worksheet preview image stored in the file;
+- Powder: `Größe (μm)`, `Volumen % w/o HREE`, `Rec1 %`, as in the preview
+  tables.
+
+Missing value marker −1.23456789e−300 also occurs in `.opju` columns
+(MH_20250321) and is mapped to NaN.
+
+### 3.5 Verification summary
 
 | File | Check | Result |
 |---|---|---|
@@ -139,8 +199,9 @@ date and time text.
 | MH_20250321.opju | field ±40,000 Oe, moment saturates symmetrically ±14.12, T = 300.0 K | yes |
 | SPS_results_NdCu.opju (4.3721) | time column starts 14:58:00, steps 1 s, as in the preview | yes |
 
-Not decoded: text columns, and objects that are not worksheet columns
-(tables, connectors; some are found by search and labelled `searched`).
+Not decoded: the text cells of text columns (their labels are read), and
+objects that are not worksheet columns (tables, connectors; some are found by
+search and labelled `searched`).
 
 Open point: in sheet 6 of the M(H) file, column C (a formula column,
 `Col("Moment")…`) is 0.9477 × the displayed values in every row. Possibly
