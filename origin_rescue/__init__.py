@@ -1,6 +1,7 @@
 """origin_rescue: read the numeric data of Origin projects without Origin."""
 from . import opj, opju
 from .containers import projects
+from .labels import Label, Labels, read_labels
 
 __version__ = '0.1.0'
 

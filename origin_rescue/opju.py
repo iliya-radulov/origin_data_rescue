@@ -137,8 +137,12 @@ def _parse_record(data, start, stop):
         raise FormatError(str(e)) from None
 
 
+MISSING = -1.23456789e-300           # Origin's missing-value marker -> NaN
+
+
 def _clean(values):
     arr = np.array(values, dtype=float)
+    arr[np.abs(arr - MISSING) < 1e-310] = np.nan
     fin = arr[np.isfinite(arr)]
     return arr if np.all(np.abs(fin) < 1e300) and len(fin) else None
 
