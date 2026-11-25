@@ -17,92 +17,48 @@ units, comment, import file and number format, and the sheet names.
 format. A summary of what was and was not decoded is printed.
 """
 import argparse
-import json
+import sys
 from pathlib import Path
 
-import numpy as np
-import pandas as pd
-
-from . import convert, projects, read, read_labels
-from .labels import Labels
-
-
-def _books(cols):
-    books = {}
-    for name, v in cols.items():
-        base, _, sheet = name.partition('@')
-        book, _, col = base.rpartition('_')
-        books.setdefault((book, int(sheet) if sheet else 1), {})[col] = (name, v)
-    return books
-
-
-def _table(sheet_cols, labels, short_names, dates):
-    n = max(len(v) for _, v in sheet_cols.values())
-    data, headers, used = {}, [], set()
-    for col, (token, v) in sheet_cols.items():
-        lab = labels.columns.get(token)
-        values = np.pad(np.asarray(v, float), (0, n - len(v)), constant_values=np.nan)
-        if dates and lab is not None:
-            text = convert.to_strings(values, lab.number_format)
-            if text is not None:
-                values = text
-        head = col if short_names or lab is None else lab.header(col)
-        if head in used:                                  # keep headers unique
-            head = f'{head} ({col})'
-        used.add(head)
-        headers.append((col, head))
-        data[head] = values
-    return pd.DataFrame(data), headers, n
+from . import core
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if not argv:                                      # no arguments (e.g. double-clicked): open the window
+        try:
+            from . import gui
+        except ImportError as exc:                    # tkinter is missing (on Linux: install python3-tk)
+            print(f'The window needs tkinter ({exc}). On Linux install the package python3-tk; '
+                  'or use the command line: python -m origin_rescue FILE -o OUT_DIR')
+            return 1
+        return gui.main()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('files', nargs='+')
     ap.add_argument('-o', '--out', default='origin_export')
     ap.add_argument('--short-names', action='store_true', help='use column letters as headers')
     ap.add_argument('--dates', action='store_true', help='write date/time columns as ISO text')
     args = ap.parse_args(argv)
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
+    Path(args.out).mkdir(parents=True, exist_ok=True)
     for f in args.files:
-        found = False
-        for label, data in projects(f):
-            found = True
-            try:
-                cols, missed, ver, how = read(data)
-                searched = [k for k, h in how.items() if h == 'searched']
-            except ValueError as e:
-                print(f"{label}: {e}")
+        found = core.scan(f)
+        for proj in found:
+            if proj.error:
+                print(f"{proj.label}: {proj.error}")
                 continue
-            try:
-                labels = read_labels(data)
-            except Exception as e:                        # labels are an extra: never block the data
-                labels = Labels(warnings=[f'labels not read: {e}'])
-            print(f"{label}: {ver}; {len(cols)} datasets decoded"
-                  + (f", {len(missed)} not decoded" if missed else '')
-                  + f"; {sum(1 for k in cols if k in labels.columns and labels.columns[k].long_name)} with long names")
-            for reason in sorted(set(missed.values())):
-                names = [k for k, r in missed.items() if r == reason]
+            print(proj.summary())
+            for reason in sorted(set(proj.missed.values())):
+                names = [k for k, r in proj.missed.items() if r == reason]
                 print(f"   not decoded, {reason}: {', '.join(names[:10])}{' ...' if len(names) > 10 else ''}")
+            searched = proj.searched
             if searched:
                 print(f"   {len(searched)} datasets found by search (record header not recognised; "
                       f"start row 0 assumed): {', '.join(searched[:10])}{' ...' if len(searched) > 10 else ''}")
-            for w in labels.warnings[:5]:
+            for w in proj.labels.warnings[:5]:
                 print(f"   labels: {w}")
-            files = {}
-            for (book, sheet), c in _books(cols).items():
-                table, headers, n = _table(c, labels, args.short_names, args.dates)
-                key = book + (f'@{sheet}' if sheet > 1 else '')
-                name = f"{label}__{key}.csv"
-                table.to_csv(out / name, index=False)
-                files[key] = {'file': name, 'sheet_name': labels.sheets.get((book, sheet)),
-                              'columns': [{'short': s, 'header': h} for s, h in headers]}
-                print(f"   {key:24s} {len(c):3d} columns, {n:7d} rows -> {name}"
-                      + (f"  [sheet '{labels.sheets[(book, sheet)]}']" if (book, sheet) in labels.sheets else ''))
-            if cols:
-                meta = labels.as_json()
-                meta['worksheets'] = files
-                (out / f"{label}__labels.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False))
+            for w in core.export_project(proj, args.out, args.short_names, args.dates):
+                print(f"   {w.key:24s} {w.n_columns:3d} columns, {w.n_rows:7d} rows -> {w.file}"
+                      + (f"  [sheet '{w.sheet_name}']" if w.sheet_name else ''))
         if not found:
             print(f"{f}: no Origin project found")
 
