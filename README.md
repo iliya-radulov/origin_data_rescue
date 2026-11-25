@@ -21,10 +21,37 @@ the reader cannot decode is listed with the reason; nothing is guessed.
 Objects found without a recognised record header are labelled
 "searched" (start row 0 assumed).
 
-## Use
+## Use: the window
 
 ```bash
 pip install -r requirements.txt
+python -m origin_rescue            # no file names: opens the window
+```
+
+1. **Add files…** (or **Add folder…**, which also searches sub-folders): `.opj`, `.opju`, and PowerPoint / Word /
+   Excel files with Origin graphs. Every file is listed with what was found in it; files that cannot be read are
+   reported and do not stop the others.
+2. Pick a **worksheet** on the left to see its first 300 rows (long names and units as headers); the **Details**
+   tab lists the columns that could not be decoded and why. Nothing is guessed.
+3. Choose the **output folder** (by default `origin_export` next to the first file), tick the options if you want
+   column letters instead of long names or dates written as text, and press **Export everything to CSV**, or
+   **Export selected only** for one worksheet or project. Existing files are never replaced without asking.
+
+The window only uses the Python standard library (tkinter; on Linux the package `python3-tk` may have to be
+installed). On Windows `origin_rescue_gui.pyw` can be double-clicked. It writes exactly the same files as the
+command line (checked byte for byte on real projects).
+
+To make a stand-alone program that needs no Python (build it on the system you want it for; a Windows program has
+to be built on Windows):
+
+```bash
+pip install pyinstaller
+pyinstaller --windowed --name OriginDataRescue origin_rescue_gui.pyw
+```
+
+## Use: the command line
+
+```bash
 python -m origin_rescue project.opju slides.pptx -o export/
 ```
 
@@ -46,7 +73,8 @@ for label, data in projects('project.opju'):
 ## Tests
 
 ```bash
-python -m pytest                                   # codec round-trip tests
+python -m pytest                                   # codec, labels, export logic (no data needed)
+xvfb-run python -m pytest                          # on a server without a screen: also the window tests
 ORIGIN_SAMPLES=/path/to/samples python -m pytest   # plus checks on real files
 ```
 

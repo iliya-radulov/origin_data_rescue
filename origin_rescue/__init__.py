@@ -3,7 +3,7 @@ from . import opj, opju
 from .containers import projects
 from .labels import Label, Labels, read_labels
 
-__version__ = '0.1.0'
+__version__ = '0.2.0'
 
 
 def read(data):
