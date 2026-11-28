@@ -203,3 +203,31 @@ def test_a_real_file_opens(monkeypatch):
         assert a.table.get_children()
     finally:
         a.destroy()
+
+
+def _open_flags(app):
+    return [bool(app.tree.item(i, 'open')) for i in app.tree.get_children()]
+
+
+def test_worksheets_start_expanded_for_a_normal_list(app):
+    add(app, 'a.opju', 'b.opju', 'c.opju', 'd.opju', 'e.opju')                # was: collapsed from 4 projects on
+    assert _open_flags(app) == [True] * 5
+    app.update()
+    first = app.tree.get_children()[0]
+    assert app.tree.get_children(first)                                     # worksheets are listed under it
+
+
+def test_expand_all_and_collapse_all(app):
+    add(app, 'a.opju', 'b.opju')
+    app.collapse_all()
+    assert _open_flags(app) == [False, False]
+    app.expand_all()
+    assert _open_flags(app) == [True, True]
+
+
+def test_a_very_long_list_starts_collapsed_but_can_be_expanded(app, monkeypatch):
+    monkeypatch.setattr(gui, 'EXPAND_LIMIT', 6)                             # 2 projects x (1 + 3 worksheets) = 8 rows > 6
+    add(app, 'a.opju', 'b.opju')
+    assert _open_flags(app) == [False, False]
+    app.expand_all()
+    assert _open_flags(app) == [True, True]

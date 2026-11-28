@@ -25,6 +25,7 @@ FILE_TYPES = [('Origin projects and Office files', '*.opj *.opju *.pptx *.docx *
               ('Origin projects', '*.opj *.opju'), ('Office files with Origin graphs', '*.pptx *.docx *.xlsx'),
               ('All files', '*.*')]
 PREVIEW_ROWS = 300
+EXPAND_LIMIT = 80          # projects + worksheets: up to this many rows the list starts fully expanded
 HELP = ('1  Add your Origin files (.opj, .opju, or PowerPoint / Word / Excel files with Origin graphs).   '
         '2  Pick a worksheet to look at its data.   3  Choose an output folder and export to CSV.')
 
@@ -72,8 +73,16 @@ class App(tk.Tk):
 
         self._build()
         self.after(100, self._poll)
+        self.after(50, self._place_divider)
 
     # ------------------------------------------------------------------ layout
+    def _place_divider(self):
+        """Start with enough room for the worksheet list (name + two number columns) next to the preview."""
+        try:
+            self.mid.sashpos(0, min(520, max(360, self.winfo_width() // 2)))
+        except tk.TclError:
+            pass
+
     def _build(self):
         pad = {'padx': 8, 'pady': 4}
         ttk.Label(self, text=HELP, wraplength=1100, foreground='#444').pack(fill='x', **pad)
@@ -99,21 +108,28 @@ class App(tk.Tk):
 
         mid = ttk.PanedWindow(self, orient='horizontal')
         mid.pack(fill='both', expand=True, **pad)
+        self.mid = mid
 
         left = ttk.LabelFrame(mid, text='Worksheets found')
+        tools = ttk.Frame(left)
+        tools.pack(side='top', fill='x', padx=4, pady=(4, 0))
+        self.expand_btn = ttk.Button(tools, text='Expand all', command=self.expand_all)
+        self.expand_btn.pack(side='left', padx=2)
+        self.collapse_btn = ttk.Button(tools, text='Collapse all', command=self.collapse_all)
+        self.collapse_btn.pack(side='left', padx=2)
         self.tree = ttk.Treeview(left, columns=('cols', 'rows'), selectmode='browse')
         self.tree.heading('#0', text='Project / worksheet')
         self.tree.heading('cols', text='Columns')
         self.tree.heading('rows', text='Rows')
-        self.tree.column('#0', width=300)
-        self.tree.column('cols', width=70, anchor='e')
-        self.tree.column('rows', width=70, anchor='e')
+        self.tree.column('#0', width=330, minwidth=200)
+        self.tree.column('cols', width=66, minwidth=60, stretch=False, anchor='e')
+        self.tree.column('rows', width=60, minwidth=55, stretch=False, anchor='e')
         sb = ttk.Scrollbar(left, orient='vertical', command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side='left', fill='both', expand=True)
         sb.pack(side='right', fill='y')
         self.tree.bind('<<TreeviewSelect>>', self._on_select)
-        mid.add(left, weight=1)
+        mid.add(left, weight=2)
 
         right = ttk.Notebook(mid)
         prev = ttk.Frame(right)
@@ -241,12 +257,14 @@ class App(tk.Tk):
     def _rebuild_tree(self):
         self.tree.delete(*self.tree.get_children())
         self.node = {}
+        n_rows = len(self.projects) + sum(len(p.sheets) for p in self.projects)
+        show_open = n_rows <= EXPAND_LIMIT            # a very long list starts collapsed (use "Expand all")
         for pr in self.projects:
             if pr.error:
                 iid = self.tree.insert('', 'end', text=f'⚠ {pr.label}', values=('', ''))
                 self.node[iid] = (pr, None)
                 continue
-            iid = self.tree.insert('', 'end', text=pr.label, values=(len(pr.columns), ''), open=len(self.projects) < 4)
+            iid = self.tree.insert('', 'end', text=pr.label, values=(len(pr.columns), ''), open=show_open)
             self.node[iid] = (pr, None)
             for sh in pr.sheets:
                 title = sh.key + (f'   “{sh.name}”' if sh.name else '')
@@ -254,6 +272,18 @@ class App(tk.Tk):
                 self.node[sid] = (pr, sh)
         self._set_buttons()
         self._clear_preview()
+
+    def _set_open(self, is_open):
+        for iid in self.tree.get_children():
+            self.tree.item(iid, open=is_open)
+
+    def expand_all(self):
+        """Show the worksheets of every project."""
+        self._set_open(True)
+
+    def collapse_all(self):
+        """Show only the project names."""
+        self._set_open(False)
 
     def _clear_preview(self):
         self.table.delete(*self.table.get_children())
