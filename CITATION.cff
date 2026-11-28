@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Origin Data Rescue"
+abstract: "Reads the numeric data of Origin projects (.opj, .opju, and Origin graphs embedded in PowerPoint, Word or Excel files) without Origin and without Windows, and exports it to CSV. Early and experimental."
+type: software
+authors:
+  - family-names: Radulov
+    given-names: Iliya Angelov
+  - name: "Claude (Anthropic)"
+version: 0.2.0
+date-released: 2026-11-28
+license: MIT
+repository-code: "https://github.com/iliya-radulov/origin_data_rescue"
+keywords: [Origin, opj, opju, data rescue, CSV, reverse engineering]
